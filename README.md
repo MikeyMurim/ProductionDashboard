@@ -5,7 +5,9 @@ One place where everyone on the Flowstate team can see whether Flowstate is work
 > **Status:** for build. Based on *Requirements v3.0* (16 November 2026), which replaces v1 and v2.
 > Specific values (thresholds, timings, alert channel, sign-in method) are starting values, to be confirmed with the team during the build.
 >
-> **Changes since v3:** no UK or EU data residency rule (NFR-4); days run in Sydney time and times show in each viewer's own time zone (FR-11.3); a proposed tech stack section.
+> **Changes since v3:** no UK or EU data residency rule (NFR-4); days run in Sydney time and times show in each viewer's own time zone (FR-11.3); a tech stack section.
+>
+> **Hosting decided (2 December 2026):** the dashboard runs on **Google Cloud Run** and stores its data in **Supabase** (Postgres), both in Sydney. See [Hosting: Google Cloud Run + Supabase](#hosting-google-cloud-run--supabase). The earlier prototype code has been removed; the build starts again from this README.
 
 ## Contents
 
@@ -15,6 +17,7 @@ One place where everyone on the Flowstate team can see whether Flowstate is work
 - [Data providers](#data-providers)
 - [Architecture](#architecture)
 - [Tech stack](#tech-stack)
+- [Hosting: Google Cloud Run + Supabase](#hosting-google-cloud-run--supabase)
 - [Event log: OCEL 2.0](#event-log-ocel-20)
 - [Requirement format](#requirement-format)
 - [Business requirements](#business-requirements)
@@ -24,13 +27,13 @@ One place where everyone on the Flowstate team can see whether Flowstate is work
 
 ## Principles
 
-| ID | Principle |
-|---|---|
+| ID  | Principle                                                                                                                                                                      |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | P-1 | **Report what was fixed before what is broken.** Problems the system resolved itself are shown first, as reassurance. Only problems that need a person interrupt anyone. |
-| P-2 | **Read-only.** The dashboard observes and never changes the systems it watches. |
-| P-3 | **Totals, not people.** Only aggregate numbers about customers are collected or shown. |
-| P-4 | **Independent.** The dashboard keeps working when Flowstate is down, because that is when it matters most. |
-| P-5 | **Plain words.** Every status and event is readable without technical knowledge. |
+| P-2 | **Read-only.** The dashboard observes and never changes the systems it watches.                                                                                          |
+| P-3 | **Totals, not people.** Only aggregate numbers about customers are collected or shown.                                                                                   |
+| P-4 | **Independent.** The dashboard keeps working when Flowstate is down, because that is when it matters most.                                                               |
+| P-5 | **Plain words.** Every status and event is readable without technical knowledge.                                                                                         |
 
 ## Scope
 
@@ -45,65 +48,65 @@ One place where everyone on the Flowstate team can see whether Flowstate is work
 
 ### Out of scope
 
-| Excluded | Why | Where it goes instead |
-|---|---|---|
-| Fixing or restarting anything from the dashboard | The dashboard is read-only (NFR-3). Write access would make it a security risk in its own right. | Render and GitHub consoles |
-| A full CRM (contacts, pipelines, notes) | Needs individual customer records, which NFR-4 forbids. A product decision of its own. | A CRM later, added as a provider (NFR-10) |
-| Data about individual customers | Data minimisation under privacy law (NFR-4). Totals answer every question asked. | Clerk dashboard, for those with access |
-| In-code performance monitoring (traces, stack traces) | Needs code changes in the app and a different class of tool. | Error tracking or OpenTelemetry later, as a provider |
-| Raw log search | High volume and cost. Logs can contain personal data. | Render's log viewer |
-| Billing, revenue and payments | No payment provider exists yet. | Added as a provider when one exists (NFR-10) |
-| Hosting cost monitoring | Not requested. | Provider billing pages |
-| Public status page for customers | Different audience and wording. | Possible later phase, reusing the same checks |
-| WhatsApp alerts and a mobile app | WhatsApp needs a Business API account and approved templates. The web page works on phones. | Slack or email (FR-12); responsive page (NFR-8) |
-| Data from before go-live | Most providers keep limited history. | History starts when collection starts |
+| Excluded                                              | Why                                                                                              | Where it goes instead                                |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| Fixing or restarting anything from the dashboard      | The dashboard is read-only (NFR-3). Write access would make it a security risk in its own right. | Render and GitHub consoles                           |
+| A full CRM (contacts, pipelines, notes)               | Needs individual customer records, which NFR-4 forbids. A product decision of its own.           | A CRM later, added as a provider (NFR-10)            |
+| Data about individual customers                       | Data minimisation under privacy law (NFR-4). Totals answer every question asked.                 | Clerk dashboard, for those with access               |
+| In-code performance monitoring (traces, stack traces) | Needs code changes in the app and a different class of tool.                                     | Error tracking or OpenTelemetry later, as a provider |
+| Raw log search                                        | High volume and cost. Logs can contain personal data.                                            | Render's log viewer                                  |
+| Billing, revenue and payments                         | No payment provider exists yet.                                                                  | Added as a provider when one exists (NFR-10)         |
+| Hosting cost monitoring                               | Not requested.                                                                                   | Provider billing pages                               |
+| Public status page for customers                      | Different audience and wording.                                                                  | Possible later phase, reusing the same checks        |
+| WhatsApp alerts and a mobile app                      | WhatsApp needs a Business API account and approved templates. The web page works on phones.      | Slack or email (FR-12); responsive page (NFR-8)      |
+| Data from before go-live                              | Most providers keep limited history.                                                             | History starts when collection starts                |
 
 ## Glossary
 
 Every requirement uses these terms with exactly these meanings.
 
-| Term | Definition |
-|---|---|
-| Team member | A person on the Flowstate team allow-list. All team members have the same access. |
-| Service | Something with its own status light: Website, App and Accounts (Clerk sign-in). |
-| Component | A deployable unit on Render (web service, worker, cron job or database). A service can have several. |
-| Provider | An outside system the dashboard reads from: Cloudflare, Render, GitHub, Clerk, Google Analytics 4 (GA4), plus our own synthetic checker. |
-| Synthetic check | A scripted visit by the dashboard to a page, recording pass or fail and response time, made the way a visitor would. |
-| Status | Green "All good", Amber "Slower than usual", Red "Down", or Grey "Couldn't check right now". Thresholds in FR-1. |
-| Incident | A period during which a service is Amber or Red. It has a start, an end and a resolution. |
-| Self-healed | An incident that ended without any human action recorded between its start and end (FR-4). |
-| Team-fixed | An incident that ended after a human action: a manual deploy, a manual restart or a hotfix merge. |
-| Deploy | A Render deploy of a component. Outcome: live, failed, cancelled or rolled back. |
-| Uptime | Percentage of synthetic checks passed in the period. Amber counts as up. |
-| Visitor | A unique browser on the website as counted by GA4 ("active users"). |
-| Sign-up | A completed account creation in Clerk. A started sign-up is a visit to the sign-up page (GA4). |
-| Active user | A signed-in person who opened the app in the period. |
-| Event | A single timestamped fact stored in the event log, such as "deploy went live". |
-| Metric | A number sampled over time, such as CPU % or requests per minute. |
-| Period | The window chosen in the period picker: today, last 7 days or last 30 days. Days run in Sydney time (Australia/Sydney), the main operating time zone. |
+| Term            | Definition                                                                                                                                            |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Team member     | A person on the Flowstate team allow-list. All team members have the same access.                                                                     |
+| Service         | Something with its own status light: Website, App and Accounts (Clerk sign-in).                                                                       |
+| Component       | A deployable unit on Render (web service, worker, cron job or database). A service can have several.                                                  |
+| Provider        | An outside system the dashboard reads from: Cloudflare, Render, GitHub, Clerk, Google Analytics 4 (GA4), plus our own synthetic checker.              |
+| Synthetic check | A scripted visit by the dashboard to a page, recording pass or fail and response time, made the way a visitor would.                                  |
+| Status          | Green "All good", Amber "Slower than usual", Red "Down", or Grey "Couldn't check right now". Thresholds in FR-1.                                      |
+| Incident        | A period during which a service is Amber or Red. It has a start, an end and a resolution.                                                             |
+| Self-healed     | An incident that ended without any human action recorded between its start and end (FR-4).                                                            |
+| Team-fixed      | An incident that ended after a human action: a manual deploy, a manual restart or a hotfix merge.                                                     |
+| Deploy          | A Render deploy of a component. Outcome: live, failed, cancelled or rolled back.                                                                      |
+| Uptime          | Percentage of synthetic checks passed in the period. Amber counts as up.                                                                              |
+| Visitor         | A unique browser on the website as counted by GA4 ("active users").                                                                                   |
+| Sign-up         | A completed account creation in Clerk. A started sign-up is a visit to the sign-up page (GA4).                                                        |
+| Active user     | A signed-in person who opened the app in the period.                                                                                                  |
+| Event           | A single timestamped fact stored in the event log, such as "deploy went live".                                                                        |
+| Metric          | A number sampled over time, such as CPU % or requests per minute.                                                                                     |
+| Period          | The window chosen in the period picker: today, last 7 days or last 30 days. Days run in Sydney time (Australia/Sydney), the main operating time zone. |
 
 ## Data providers
 
 What each provider can deliver decides how it is collected. Webhooks push events to us within seconds; polling means we ask on a timer.
 
-| Provider | Data used | Method | Frequency | History kept by provider | Constraints |
-|---|---|---|---|---|---|
-| Synthetic checker (ours) | Up or down, response time, page content correct | We run it | Every 60 s, 2 regions | n/a (we store it) | Must run outside Flowstate's infrastructure |
-| Render | Component status, deploys, restarts, CPU, memory, response time | Webhooks for events; API polling for metrics | Seconds (events); 5 min (metrics) | Limited | Webhooks need the Pro plan or higher |
-| GitHub | PRs opened and merged, merges to the deploy branch, CI results | Webhooks; API for catch-up | Seconds | Full repository history | Read-only token or GitHub App |
-| Clerk | Sign-ups, active users | Webhooks (via Svix); API for counts | Seconds | Users kept; events not | Duplicates possible, so processing must be idempotent. No feed for failed log-ins |
-| Cloudflare | Requests, 5xx errors, delivery time, blocked threats | GraphQL Analytics API polling | Every 5 min | At least 31 days | 300 queries per 5 min |
-| Google Analytics 4 | Visitors, sources, top pages, sign-up funnel | Data API polling (plus Realtime API) | Hourly and daily | 2 or 14 months | Data is 2 to 48 h late and can change for up to 48 h |
+| Provider                 | Data used                                                       | Method                                       | Frequency                         | History kept by provider | Constraints                                                                       |
+| ------------------------ | --------------------------------------------------------------- | -------------------------------------------- | --------------------------------- | ------------------------ | --------------------------------------------------------------------------------- |
+| Synthetic checker (ours) | Up or down, response time, page content correct                 | We run it                                    | Every 60 s, 2 regions             | n/a (we store it)        | Must run outside Flowstate's infrastructure                                       |
+| Render                   | Component status, deploys, restarts, CPU, memory, response time | Webhooks for events; API polling for metrics | Seconds (events); 5 min (metrics) | Limited                  | Webhooks need the Pro plan or higher                                              |
+| GitHub                   | PRs opened and merged, merges to the deploy branch, CI results  | Webhooks; API for catch-up                   | Seconds                           | Full repository history  | Read-only token or GitHub App                                                     |
+| Clerk                    | Sign-ups, active users                                          | Webhooks (via Svix); API for counts          | Seconds                           | Users kept; events not   | Duplicates possible, so processing must be idempotent. No feed for failed log-ins |
+| Cloudflare               | Requests, 5xx errors, delivery time, blocked threats            | GraphQL Analytics API polling                | Every 5 min                       | At least 31 days         | 300 queries per 5 min                                                             |
+| Google Analytics 4       | Visitors, sources, top pages, sign-up funnel                    | Data API polling (plus Realtime API)         | Hourly and daily                  | 2 or 14 months           | Data is 2 to 48 h late and can change for up to 48 h                              |
 
 ### Webhook support
 
-| Service | Webhooks? | What it would tell us | What it takes |
-|---|---|---|---|
-| GitHub | Yes, on every plan, including free | Code changes opened and merged, merges to the live branch, test results | Someone with admin rights on each repository switches it on |
-| Clerk | Yes | New sign-ups, sign-ins, account changes. Not failed log-ins (FR-9.3). | Switched on in the Clerk dashboard. No code change in the app. |
-| Render | Yes, but only on the Pro plan or higher | New versions going live or failing, crashes, restarts, scaling | Pro plan. If we stay on a lower plan, Render is checked every 1 minute instead. |
-| Cloudflare | Partly. Only for some alerts, such as attacks, depending on plan. | Attack alerts only. Traffic numbers are not sent. | Traffic is checked every 5 minutes |
-| Google Analytics 4 | No | n/a | Checked hourly and daily |
+| Service            | Webhooks?                                                         | What it would tell us                                                   | What it takes                                                                   |
+| ------------------ | ----------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| GitHub             | Yes, on every plan, including free                                | Code changes opened and merged, merges to the live branch, test results | Someone with admin rights on each repository switches it on                     |
+| Clerk              | Yes                                                               | New sign-ups, sign-ins, account changes. Not failed log-ins (FR-9.3).   | Switched on in the Clerk dashboard. No code change in the app.                  |
+| Render             | Yes, but only on the Pro plan or higher                           | New versions going live or failing, crashes, restarts, scaling          | Pro plan. If we stay on a lower plan, Render is checked every 1 minute instead. |
+| Cloudflare         | Partly. Only for some alerts, such as attacks, depending on plan. | Attack alerts only. Traffic numbers are not sent.                       | Traffic is checked every 5 minutes                                              |
+| Google Analytics 4 | No                                                                | n/a                                                                     | Checked hourly and daily                                                        |
 
 GitHub and Clerk webhooks cost nothing extra. Render webhooks need the Pro plan if we are not already on it.
 
@@ -117,11 +120,11 @@ Events (a deploy, a restart) and levels (CPU, traffic) are different things. Web
 
 **Safety net:** each night the dashboard asks every webhook provider for the day's full event list and adds anything it missed. This gives the speed of push with the completeness of pull.
 
-| | Normal API call (polling) | Webhook |
-|---|---|---|
-| Who starts it | We ask the service | The service tells us |
-| When | On a timer, e.g. every 5 minutes | The moment something happens |
-| How fresh | Up to one timer interval late | Within seconds |
+|               | Normal API call (polling)        | Webhook                      |
+| ------------- | -------------------------------- | ---------------------------- |
+| Who starts it | We ask the service               | The service tells us         |
+| When          | On a timer, e.g. every 5 minutes | The moment something happens |
+| How fresh     | Up to one timer interval late    | Within seconds               |
 
 Webhook receivers must:
 
@@ -132,24 +135,27 @@ Webhook receivers must:
 
 ### One store, owned by the dashboard
 
-Everything collected goes into the dashboard's own store. The page reads only from that store, so opening it never calls a provider (NFR-7). The store and collectors are hosted outside Flowstate's Render workspace (NFR-2).
+Everything collected goes into the dashboard's own store, a Supabase Postgres database. The page reads only from that store, so opening it never calls a provider (NFR-7). The app runs on Google Cloud Run and the store on Supabase, both outside Flowstate's Render workspace (NFR-2).
 
 ```
- Render ─┐ webhooks                         ┌──────────────┐
- GitHub ─┼───────────► Webhook receivers ──►│              │
- Clerk  ─┘            (verify, de-dupe)     │  Dashboard   │       ┌────────────┐
-                                            │    store     │──────►│ Dashboard  │
- Cloudflare ─┐ polling                      │ (OCEL events │       │    page    │
- GA4        ─┼───────► Pollers ────────────►│  + metrics)  │       └────────────┘
- Render API ─┘                              │              │──────► Alerts / weekly email
- Synthetic checker (2 regions) ────────────►│              │
-                                            └──────────────┘
-          Nightly catch-up re-reads each webhook provider's event list
+                    ┌──────────── Google Cloud Run (Sydney) ────────────┐
+ Render ─┐ webhooks │                                                   │
+ GitHub ─┼─────────►│  Webhook receivers (verify, de-dupe) ──┐          │
+ Clerk  ─┘          │                                        │          │
+                    │  Pollers: Cloudflare, GA4, Render API ─┤          │     ┌──────────────┐
+ Cloud Scheduler ──►│  Synthetic checks (every minute) ──────┼─────────────►│   Supabase   │
+ (timer jobs)       │  Nightly catch-up ─────────────────────┘          │     │  Postgres    │
+                    │                                                   │     │  (Sydney)    │
+                    │  Dashboard page ◄───────────────────────────────────────│ OCEL events  │
+                    │  Alerts / weekly email ◄────────────────────────────────│  + metrics   │
+                    └───────────────────────────────────────────────────┘     └──────────────┘
 ```
+
+Cloud Run scales to zero between requests, so there is no always-running worker. Cloud Scheduler calls the app's own collector endpoints on a timer instead (see [Hosting](#hosting-google-cloud-run--supabase)).
 
 ## Tech stack
 
-> **Proposed.** To be confirmed with the team before the build starts.
+> **Hosting and store decided:** Google Cloud Run + Supabase. The rest of the stack is proposed and to be confirmed with the team before the build starts.
 
 ### Approach: match the Flowstate website
 
@@ -164,28 +170,84 @@ We'd only pick a different language if the people building the dashboard are muc
 
 ### Components
 
-| Layer | Choice | Same as website? | Notes |
-|---|---|---|---|
-| Language | TypeScript 5 | Yes | Strict mode |
-| Web framework | SvelteKit 2 + Svelte 5 (runes) | Yes | Server routes also host the webhook endpoints |
-| Styling | Tailwind CSS 3 + Flowstate Design System V2.3 | Yes | Share the website's Tailwind config; light and dark modes follow the device setting |
-| Icons | Phosphor (`phosphor-svelte`) | Yes | Every status light gets an icon as well as a word (NFR-12) |
-| Charts | A Svelte-friendly chart library (e.g. LayerChart or Chart.js) | New | Sign-ups per day, traffic, CPU and memory |
-| Runtime | Node 22 LTS (`adapter-node`) | Website is on Node 20 | Node 20 reached end of life in April 2026; the website should move to 22 as well |
-| Store | PostgreSQL | New | OCEL 2.0 tables for events and objects, plus a time-series table for metrics; kept for at least 90 days (NFR-6) |
-| Database access | Typed query layer (e.g. Drizzle ORM) | New | Schema kept in TypeScript beside the code |
-| Collectors | A Node worker process running the pollers on schedules, plus the nightly catch-up | New | Kept separate from the web process, so a slow page never delays collection |
-| Webhook verification | Svix (Clerk), HMAC signature checks (GitHub, Render) | New | Reject invalid signatures and ignore duplicates (NFR-3) |
-| Synthetic checker | Small checker deployed in 2 regions, or a hosted check service | New | Must run outside Flowstate's infrastructure (FR-14) |
-| Alerts | Slack incoming webhook, with email fallback | New | Channel still to be confirmed (FR-12) |
-| Email | Transactional email provider | New | Weekly summary (FR-5) and alert fallback |
-| Heartbeat | External heartbeat monitor | New | Alerts if the collector stops for more than 5 minutes (NFR-2) |
-| Hosting | A provider other than Flowstate's Render workspace | Website uses Render | Required by NFR-2 |
+| Layer                | Choice                                                                            | Same as website?      | Notes                                                                                                           |
+| -------------------- | --------------------------------------------------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Language             | TypeScript 5                                                                      | Yes                   | Strict mode                                                                                                     |
+| Web framework        | SvelteKit 2 + Svelte 5 (runes)                                                    | Yes                   | Server routes also host the webhook endpoints                                                                   |
+| Styling              | Tailwind CSS 3 + Flowstate Design System V2.3                                     | Yes                   | Share the website's Tailwind config; light and dark modes follow the device setting                             |
+| Icons                | Phosphor (`phosphor-svelte`)                                                    | Yes                   | Every status light gets an icon as well as a word (NFR-12)                                                      |
+| Charts               | A Svelte-friendly chart library (e.g. LayerChart or Chart.js)                     | New                   | Sign-ups per day, traffic, CPU and memory                                                                       |
+| Runtime              | Node 22 LTS (`adapter-node`) in a container                                     | Website is on Node 20 | Node 20 reached end of life in April 2026; the website should move to 22 as well                                |
+| Hosting              | **Google Cloud Run**, region `australia-southeast1` (Sydney)                    | Website uses Render   | Decided. Satisfies NFR-2. Settings in [Hosting](#hosting-google-cloud-run--supabase)                            |
+| Store                | **Supabase** Postgres (Free plan), region Oceania (Sydney)                        | New                   | Decided. OCEL 2.0 tables for events and objects, plus a time-series table for metrics; kept for at least 90 days (NFR-6) |
+| Database access      | Typed query layer (e.g. Drizzle ORM) over Supabase's connection pooler            | New                   | Schema kept in TypeScript beside the code. Use the pooled connection string, since Cloud Run starts and stops instances |
+| Collectors           | Collector endpoints in the same Cloud Run service, called by **Cloud Scheduler**  | New                   | No always-on worker (it would cost about $50 a month). At most 3 timer jobs to stay free                        |
+| Webhook verification | Svix (Clerk), HMAC signature checks (GitHub, Render)                              | New                   | Reject invalid signatures and ignore duplicates (NFR-3)                                                         |
+| Synthetic checker    | Cloud Scheduler job every minute, checking the 3 Flowstate sites from Sydney      | New                   | One location for now; FR-14.1 asks for 2 (open decision). Also keeps Supabase awake                             |
+| Sign-in              | Google accounts (`@flowstate.software`) via an Internal OAuth client             | New                   | Suggested, not yet confirmed (FR-13). Separate from Flowstate's customer Clerk instance                         |
+| Alerts               | Slack incoming webhook, with email fallback                                       | New                   | Channel still to be confirmed (FR-12)                                                                           |
+| Email                | Transactional email provider                                                      | New                   | Weekly summary (FR-5) and alert fallback                                                                        |
+| Heartbeat            | External heartbeat monitor                                                        | New                   | Alerts if the checks stop for more than 5 minutes (NFR-2). Must not run on Cloud Run itself                     |
 
 ### Things that must differ from the website
 
-- **Hosting.** The website runs on Render. The dashboard must not run in Flowstate's Render workspace (NFR-2), because it has to stay up when Render is the thing that's down. A different hosting provider is safest.
-- **Sign-in.** Flowstate's customers sign in with Clerk, and the dashboard's Accounts light watches that sign-in. If the dashboard used the same Clerk instance for team sign-in, a Clerk outage would lock the team out at the moment they need to look. Team sign-in (FR-13) should use a separate Clerk instance or another method. The sign-in method is still to be confirmed.
+- **Hosting.** The website runs on Render. The dashboard must not run in Flowstate's Render workspace (NFR-2), because it has to stay up when Render is the thing that's down. It runs on Google Cloud Run with its data in Supabase instead.
+- **Sign-in.** Flowstate's customers sign in with Clerk, and the dashboard's Accounts light watches that sign-in. If the dashboard used the same Clerk instance for team sign-in, a Clerk outage would lock the team out at the moment they need to look. Team sign-in (FR-13) is suggested to use Google accounts on `@flowstate.software`; still to be confirmed.
+
+## Hosting: Google Cloud Run + Supabase
+
+> **Status:** decided, not deployed yet. Cost figures are estimates until a test deployment confirms them.
+
+### Plan
+
+- **App:** one Cloud Run service in Sydney (`australia-southeast1`) serves the page, the webhook receivers and the collector endpoints.
+- **Store:** one Supabase Free project in Oceania (Sydney).
+- **Timer:** Cloud Scheduler calls the checks once a minute, checking the 3 Flowstate sites and aiming for about 3 seconds per run. This is also the activity that keeps Supabase Free from pausing.
+- **Cost:** expected $0 for processor time and $0 for Supabase, plus a small charge for outbound data (Sydney has no free outbound allowance).
+- **Protection:** a budget alert on the billing account, plus a Cloud Run spend cap of about $15 that takes the dashboard offline if reached.
+
+### Cloud Run settings
+
+| Setting               | Value                                 | Why                                                                         |
+| --------------------- | ------------------------------------- | --------------------------------------------------------------------------- |
+| Billing mode          | Request-based (not always-on)         | Always-on, or Cloud Run Jobs every minute, costs about $50 a month or more  |
+| Minimum instances     | 0                                     | Keeping an instance warm is charged even when idle                          |
+| Maximum instances     | 3                                     | The default of 100 lets a traffic spike run up costs                        |
+| CPU                   | 0.5 vCPU                              | A full vCPU costs about $0.20 a month at 3 s per check, or $11 at 10 s      |
+| Cloud Scheduler jobs  | At most 3                             | Each job beyond 3 costs $0.10 a month                                       |
+| Stored container builds | Under 0.5 GB (clean up old images)  | About $0.10 per GB a month beyond that                                      |
+| Build minutes         | Under 2,500 a month                   | $0.006 a minute beyond that                                                 |
+
+Checks stay inside the free allowance up to an average of about 5.7 seconds per run. If every run took 10 seconds all month, it would cost about $3.
+
+Google's free allowance is shared across the whole billing account, including `fs_journal`.
+
+**About the spend cap:** it covers Cloud Run only and counts usage *before* the free allowance is applied (about $2.50 a month for us). Set too low, it would switch the dashboard off even when the real bill is $0.
+
+### Supabase Free
+
+- No overage bill: when a limit is reached, Supabase restricts the service instead of charging.
+- Free projects pause after a period of no activity. The every-minute checks keep it active.
+- The 500 MB database limit must hold 90 days of events and metrics (NFR-6). Keep metric rows lean and watch database size after go-live.
+- If Free isn't enough, the fallback is Supabase Pro (about $25 a month). Neon Free was ruled out: its allowance would run out after about 17 days at this workload.
+
+### Open decisions
+
+1. **Sydney storage.** Some personal data (team allow-list, refused sign-ins, NFR-4) would be stored outside the UK. Is the team happy with that, given the data processing agreements below?
+2. **Checking locations.** One location (Sydney) for now, while FR-14.1 asks for 2.
+3. **Team sign-in.** Google accounts on `@flowstate.software` are suggested (FR-13).
+4. **Supabase owner.** Who owns the Supabase account and organisation?
+5. **Paid fallback.** If Supabase Free isn't enough, do we pay for Pro (about $25 a month)?
+
+### Setup checklist
+
+- [ ] Create the Google Cloud project `fs-dashboard-dev` under the `flowstate.software` organisation and link billing.
+- [ ] Create a `dashboard-devs` group, add the team, and give it developer access to this project only.
+- [ ] Set up an Internal OAuth sign-in client for the dashboard, and company accounts for anyone who needs one.
+- [ ] Create the Flowstate Supabase organisation with one free project in Oceania (Sydney), and invite the team.
+- [ ] Set a budget alert, and a Cloud Run spend cap of about $15.
+- [ ] Put Google's and Supabase's data processing agreements in place (NFR-4).
+- [ ] Do a test deployment and confirm the real cost against the estimates above.
 
 ## Event log: OCEL 2.0
 
@@ -193,39 +255,39 @@ Every event is stored in [OCEL 2.0](https://www.ocel-standard.org/) (Object-Cent
 
 Metrics are kept in a separate time-series table. Only threshold crossings, such as "CPU over 90% for 5 minutes", become events.
 
-| Object type | Example events |
-|---|---|
-| `service` | status changed, incident opened, incident closed |
-| `component` | server failed, server restarted, scaled |
-| `deploy` | deploy started, build failed, deploy live, rolled back |
-| `pull_request` / `commit` | PR opened, PR merged, CI passed, CI failed |
-| `check` | check passed, check failed |
-| `incident` | opened, self-healed, team-fixed, alert sent |
-| `signup_period` | sign-ups counted (aggregate only, no individuals) |
+| Object type                   | Example events                                         |
+| ----------------------------- | ------------------------------------------------------ |
+| `service`                   | status changed, incident opened, incident closed       |
+| `component`                 | server failed, server restarted, scaled                |
+| `deploy`                    | deploy started, build failed, deploy live, rolled back |
+| `pull_request` / `commit` | PR opened, PR merged, CI passed, CI failed             |
+| `check`                     | check passed, check failed                             |
+| `incident`                  | opened, self-healed, team-fixed, alert sent            |
+| `signup_period`             | sign-ups counted (aggregate only, no individuals)      |
 
 ## Requirement format
 
 Each functional requirement has a **user story** (who and why), numbered **EARS** statements (what the system shall do), and a **Gherkin** acceptance scenario (how we prove it). Every statement must be **SMART**: specific, measurable, achievable, relevant and time-bound.
 
-| EARS pattern | Template |
-|---|---|
-| Ubiquitous | The dashboard shall &lt;response&gt;. |
-| Event-driven | When &lt;trigger&gt;, the dashboard shall &lt;response&gt;. |
-| State-driven | While &lt;state&gt;, the dashboard shall &lt;response&gt;. |
+| EARS pattern       | Template                                                                  |
+| ------------------ | ------------------------------------------------------------------------- |
+| Ubiquitous         | The dashboard shall &lt;response&gt;.                                     |
+| Event-driven       | When &lt;trigger&gt;, the dashboard shall &lt;response&gt;.               |
+| State-driven       | While &lt;state&gt;, the dashboard shall &lt;response&gt;.                |
 | Unwanted behaviour | If &lt;unwanted condition&gt;, then the dashboard shall &lt;response&gt;. |
-| Optional feature | Where &lt;feature is included&gt;, the dashboard shall &lt;response&gt;. |
+| Optional feature   | Where &lt;feature is included&gt;, the dashboard shall &lt;response&gt;.  |
 
 ## Business requirements
 
-| ID | Business requirement | Measure of success |
-|---|---|---|
+| ID   | Business requirement                                                                              | Measure of success                                                                  |
+| ---- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | BR-1 | One page where any team member can see whether Flowstate is working, without technical knowledge. | A team member can answer "is everything OK?" within 10 seconds of opening the page. |
-| BR-2 | Find out when something breaks or an update goes wrong before customers notice. | Every Red status is alerted within 2 minutes. |
-| BR-3 | See how Flowstate is growing: visits, sign-ups and app use. | Trends visible for today, 7 and 30 days, compared with the previous period. |
-| BR-4 | Early warning of suspicious activity, such as attacks or repeated log-in attempts. | Blocked attacks shown within 15 minutes. Failed log-ins. |
-| BR-5 | Track potential and actual customers from sign-up data until a CRM is added. | Sign-up counts and funnel shown; no individual records held. |
-| BR-6 | Show what the system fixed by itself, so the team spends effort only where needed. | Every closed incident classified as self-healed or team-fixed. |
-| BR-7 | Keep a permanent, analysable record of operational events. | All events stored in OCEL 2.0 and exportable. |
+| BR-2 | Find out when something breaks or an update goes wrong before customers notice.                   | Every Red status is alerted within 2 minutes.                                       |
+| BR-3 | See how Flowstate is growing: visits, sign-ups and app use.                                       | Trends visible for today, 7 and 30 days, compared with the previous period.         |
+| BR-4 | Early warning of suspicious activity, such as attacks or repeated log-in attempts.                | Blocked attacks shown within 15 minutes. Failed log-ins.                            |
+| BR-5 | Track potential and actual customers from sign-up data until a CRM is added.                      | Sign-up counts and funnel shown; no individual records held.                        |
+| BR-6 | Show what the system fixed by itself, so the team spends effort only where needed.                | Every closed incident classified as self-healed or team-fixed.                      |
+| BR-7 | Keep a permanent, analysable record of operational events.                                        | All events stored in OCEL 2.0 and exportable.                                       |
 
 ## Functional requirements
 
@@ -479,34 +541,34 @@ Feature: Synthetic checks
 
 ## Non-functional requirements
 
-| ID | Quality | Requirement (EARS) | How it is measured |
-|---|---|---|---|
-| NFR-1 | Up to date | The dashboard shall show status lights no more than 60 s old and other numbers no more than 15 min old, except GA4 figures (FR-2.3). Each section shall show "Last updated hh:mm". | Age of newest data per section, logged every minute |
-| NFR-2 | Independent | The dashboard shall run on hosting separate from Flowstate's Render workspace. If the dashboard's collector stops for more than 5 minutes, then an external heartbeat monitor shall alert the team. | Test: stop Flowstate staging; dashboard stays up and shows Red |
-| NFR-3 | Secure | The dashboard shall use read-only provider credentials, keep them server-side only, use HTTPS, and reject any webhook with an invalid signature. | Security review; no secret appears in browser traffic |
-| NFR-4 | Private (UK GDPR; Australian Privacy Act where it applies) | The dashboard shall store and show aggregate customer data only. It shall store no customer names, emails or IP addresses. The only personal data held is the team allow-list and refused sign-in attempts (FR-13.2). Because the business is registered in the UK, storing these outside the UK is an international transfer and needs the hosting provider's data processing agreement in place. | Data inventory review before go-live |
-| NFR-5 | Copes with partial failure | If a provider cannot be reached, then only its section shall show "Couldn't check right now" with the time of the last good data, and all other sections shall keep working. | Test: revoke one provider token |
-| NFR-6 | Keeps history | The dashboard shall keep at least 90 days of events and metrics. | Oldest record in store |
-| NFR-7 | Light on providers | Opening the page shall make no calls to providers. Polling shall stay within each provider's published rate limits. | Provider API usage dashboards |
-| NFR-8 | Fast on phones | The page shall load (largest content painted) in under 2 seconds at the 75th percentile, on a mid-range phone over 4G and on desktop broadband. | Lighthouse and real-user timing |
-| NFR-9 | Looks like Flowstate | The dashboard shall follow Flowstate Design System V2.3, and offer light and dark modes following the device setting. | Design review against the design system |
-| NFR-10 | Easy to grow | Where a new provider is added, it shall need only a new adapter that writes events and metrics to the store, with no change to existing pages. | Adding a test provider in 1 day or less |
-| NFR-11 | Standard event log | The dashboard shall store every event in OCEL 2.0 and shall export the log in OCEL JSON on request. | Export opens in a standard OCEL tool |
-| NFR-12 | Accessible | The dashboard shall meet WCAG 2.2 level AA. Status shall never be shown by colour alone: each light shall also carry its word ("All good", "Down") and an icon. | Automated accessibility check; screen-reader test |
-| NFR-13 | Reliable | The dashboard and its alerting shall be available at least 99.5% of each calendar month. The dashboard shall send a test alert on the first working day of each month to confirm alerts are delivered. | Heartbeat monitor uptime report; monthly test alert received |
+| ID     | Quality                                                    | Requirement (EARS)                                                                                                                                                                                                                                                                                                                                                                                 | How it is measured                                             |
+| ------ | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| NFR-1  | Up to date                                                 | The dashboard shall show status lights no more than 60 s old and other numbers no more than 15 min old, except GA4 figures (FR-2.3). Each section shall show "Last updated hh:mm".                                                                                                                                                                                                                 | Age of newest data per section, logged every minute            |
+| NFR-2  | Independent                                                | The dashboard shall run on hosting separate from Flowstate's Render workspace. If the dashboard's collector stops for more than 5 minutes, then an external heartbeat monitor shall alert the team.                                                                                                                                                                                                | Test: stop Flowstate staging; dashboard stays up and shows Red |
+| NFR-3  | Secure                                                     | The dashboard shall use read-only provider credentials, keep them server-side only, use HTTPS, and reject any webhook with an invalid signature.                                                                                                                                                                                                                                                   | Security review; no secret appears in browser traffic          |
+| NFR-4  | Private (UK GDPR; Australian Privacy Act where it applies) | The dashboard shall store and show aggregate customer data only. It shall store no customer names, emails or IP addresses. The only personal data held is the team allow-list and refused sign-in attempts (FR-13.2). Because the business is registered in the UK, storing these outside the UK (in Sydney, on Google Cloud and Supabase) is an international transfer and needs Google's and Supabase's data processing agreements in place. | Data inventory review before go-live                           |
+| NFR-5  | Copes with partial failure                                 | If a provider cannot be reached, then only its section shall show "Couldn't check right now" with the time of the last good data, and all other sections shall keep working.                                                                                                                                                                                                                       | Test: revoke one provider token                                |
+| NFR-6  | Keeps history                                              | The dashboard shall keep at least 90 days of events and metrics.                                                                                                                                                                                                                                                                                                                                   | Oldest record in store                                         |
+| NFR-7  | Light on providers                                         | Opening the page shall make no calls to providers. Polling shall stay within each provider's published rate limits.                                                                                                                                                                                                                                                                                | Provider API usage dashboards                                  |
+| NFR-8  | Fast on phones                                             | The page shall load (largest content painted) in under 2 seconds at the 75th percentile, on a mid-range phone over 4G and on desktop broadband.                                                                                                                                                                                                                                                    | Lighthouse and real-user timing                                |
+| NFR-9  | Looks like Flowstate                                       | The dashboard shall follow Flowstate Design System V2.3, and offer light and dark modes following the device setting.                                                                                                                                                                                                                                                                              | Design review against the design system                        |
+| NFR-10 | Easy to grow                                               | Where a new provider is added, it shall need only a new adapter that writes events and metrics to the store, with no change to existing pages.                                                                                                                                                                                                                                                     | Adding a test provider in 1 day or less                        |
+| NFR-11 | Standard event log                                         | The dashboard shall store every event in OCEL 2.0 and shall export the log in OCEL JSON on request.                                                                                                                                                                                                                                                                                                | Export opens in a standard OCEL tool                           |
+| NFR-12 | Accessible                                                 | The dashboard shall meet WCAG 2.2 level AA. Status shall never be shown by colour alone: each light shall also carry its word ("All good", "Down") and an icon.                                                                                                                                                                                                                                    | Automated accessibility check; screen-reader test              |
+| NFR-13 | Reliable                                                   | The dashboard and its alerting shall be available at least 99.5% of each calendar month. The dashboard shall send a test alert on the first working day of each month to confirm alerts are delivered.                                                                                                                                                                                             | Heartbeat monitor uptime report; monthly test alert received   |
 
 ## Traceability from v1
 
-| v1 | Final (v3) |
-|---|---|
-| BR-1 to BR-5 | BR-1 to BR-5, reworded with measures of success |
-| (new) | BR-6 self-fixed problems; BR-7 permanent event record |
-| FR-1, FR-2, FR-3 | FR-1, FR-2, FR-3 |
-| (new) | FR-4 self-fixed problems headline |
-| FR-4 weekly email | FR-5 |
-| FR-5 Cloudflare, FR-6 Render | FR-6, FR-7 |
-| (new) | FR-8 GitHub |
-| FR-7 Clerk, FR-8 Google Analytics | FR-9, FR-10 |
-| FR-9 period, FR-10 alerts, FR-11 access, FR-12 checks | FR-11, FR-12, FR-13, FR-14 |
-| NFR-1 to NFR-10 | NFR-1 to NFR-10, made measurable |
-| (new) | NFR-11 OCEL event log; NFR-12 accessible; NFR-13 reliable |
+| v1                                                    | Final (v3)                                                |
+| ----------------------------------------------------- | --------------------------------------------------------- |
+| BR-1 to BR-5                                          | BR-1 to BR-5, reworded with measures of success           |
+| (new)                                                 | BR-6 self-fixed problems; BR-7 permanent event record     |
+| FR-1, FR-2, FR-3                                      | FR-1, FR-2, FR-3                                          |
+| (new)                                                 | FR-4 self-fixed problems headline                         |
+| FR-4 weekly email                                     | FR-5                                                      |
+| FR-5 Cloudflare, FR-6 Render                          | FR-6, FR-7                                                |
+| (new)                                                 | FR-8 GitHub                                               |
+| FR-7 Clerk, FR-8 Google Analytics                     | FR-9, FR-10                                               |
+| FR-9 period, FR-10 alerts, FR-11 access, FR-12 checks | FR-11, FR-12, FR-13, FR-14                                |
+| NFR-1 to NFR-10                                       | NFR-1 to NFR-10, made measurable                          |
+| (new)                                                 | NFR-11 OCEL event log; NFR-12 accessible; NFR-13 reliable |

@@ -1,0 +1,233 @@
+/* Flowstate design system — flattened tokens, all in one file.
+   Design system of record v2.3. Source: flowstate-ds-v2.3/design-system/dist/flowstate.tokens.css
+   (GENERATED there by tools/build-dist.js from tokens/*.css — do not hand-edit
+   the source; if tokens change, re-copy from a rebuilt dist/ instead).
+
+   This copy has the original file's 7 @font-face rules REMOVED: they point at
+   font binaries (../assets/fonts/*.woff2) that are not included in the design
+   system bundle we were given. Font loading for this site instead uses Google
+   Fonts <link> tags in src/app.html (see NewSiteClaude.md) until real
+   self-hosted binaries are sourced.
+
+   This file is additive: none of these custom properties collide with the
+   site's existing tailwind.config.js tokens (persian-blue/jet/platinum/etc),
+   so importing it does not change how any existing page renders. */
+
+:root{
+
+  /* ── colour system — neutrals, brand, status (fill / soft / line / text), washes, semantic roles ── */
+  --fs-white: #FFFFFF;
+  --fs-offwhite: #F9F8F7;
+  --fs-mist: #EFF1F3;
+  --fs-line: #DCE0E5;
+  --fs-muted: #8B939D;
+  --fs-slate: #4B5662;
+  --fs-graphite: #2B313A;
+  --fs-ink: #14181D;
+  --fs-blue: #0033E5;
+  --fs-blue-d: #0026AD;
+  --fs-blue-soft: #EAEEFE;
+  --fs-blue-line: #C9D4FB;
+  --fs-teal: #1AA3A0;
+  --fs-teal-d: #168C8C;
+  --fs-teal-soft: #E0F2F1;
+  --fs-teal-line: #BDE4E2;
+  --fs-teal-duo: #CBEDEA;
+  --fs-ok: #1E7A4D;
+  --fs-warn: #B07A12;
+  --fs-bad: #C03A2B;
+  --fs-info: var(--fs-blue);
+  --fs-ok-soft: #E7F2EC;
+  --fs-warn-soft: #F6EEDB;
+  --fs-bad-soft: #F7E5E2;
+  --fs-info-soft: var(--fs-blue-soft);
+  --fs-ok-line: #BCD9C8;
+  --fs-warn-line: #E3D4AD;
+  --fs-bad-line: #E7C4BD;
+  --fs-info-line: var(--fs-blue-line);
+  --fs-ok-text: oklch(.42 .101 157);
+  --fs-warn-text: oklch(.42 .089 76);
+  --fs-bad-text: oklch(.42 .170 30);
+  --fs-info-text: oklch(.42 .254 264);
+  --wash-hover: rgba(20,24,29,.06);
+  --wash-active: rgba(20,24,29,.09);
+  --wash-edge: rgba(20,24,29,.10);
+  --text-strong: var(--fs-ink);
+  --text-body: var(--fs-graphite);
+  --text-secondary: var(--fs-slate);
+  --text-muted: var(--fs-muted);
+  --text-label: var(--fs-slate);
+  --text-onfill: var(--fs-white);
+  --surface-page: var(--fs-offwhite);
+  --surface-card: var(--fs-white);
+  --surface-sunken: var(--fs-mist);
+  --fs-border: var(--fs-line);
+  --fs-accent: var(--fs-blue);
+  --fs-accent-tint: var(--fs-blue-soft);
+  --think: var(--fs-teal-d);
+  --think-tint: var(--fs-teal-soft);
+
+  /* ── identity palette — eleven hues + None, four roles each (ink / tint / line / header) ──
+     Not used by the marketing site today (it names workers/lanes in the in-app
+     product), kept here only because it's part of the same generated file. */
+  --id-L-ink: .625;
+  --id-C-ink: .10;
+  --id-L-tint: .935;
+  --id-C-tint: .030;
+  --id-L-line: .80;
+  --id-C-line: .065;
+  --id-L-header: .55;
+  --id-C-header: .10;
+  --id-C-ink-slate: .015;
+  --id-C-tint-slate: .005;
+  --id-C-line-slate: .010;
+  --id-C-header-slate: .015;
+  --id-h-red: 18;
+  --id-h-orange: 58;
+  --id-h-gold: 92;
+  --id-h-olive: 128;
+  --id-h-green: 168;
+  --id-h-sky: 222;
+  --id-h-blue: 252;
+  --id-h-indigo: 282;
+  --id-h-violet: 312;
+  --id-h-plum: 342;
+  --id-h-slate: 250;
+  --id-red-ink: oklch(.625 .10 18);
+  --id-red-tint: oklch(.935 .030 18);
+  --id-red-line: oklch(.80 .065 18);
+  --id-red-header: oklch(.55 .10 18);
+  --id-orange-ink: oklch(.625 .10 58);
+  --id-orange-tint: oklch(.935 .030 58);
+  --id-orange-line: oklch(.80 .065 58);
+  --id-orange-header: oklch(.55 .10 58);
+  --id-gold-ink: oklch(.625 .10 92);
+  --id-gold-tint: oklch(.935 .030 92);
+  --id-gold-line: oklch(.80 .065 92);
+  --id-gold-header: oklch(.55 .10 92);
+  --id-olive-ink: oklch(.625 .10 128);
+  --id-olive-tint: oklch(.935 .030 128);
+  --id-olive-line: oklch(.80 .065 128);
+  --id-olive-header: oklch(.55 .10 128);
+  --id-green-ink: oklch(.625 .10 168);
+  --id-green-tint: oklch(.935 .030 168);
+  --id-green-line: oklch(.80 .065 168);
+  --id-green-header: oklch(.55 .10 168);
+  --id-sky-ink: oklch(.625 .10 222);
+  --id-sky-tint: oklch(.935 .030 222);
+  --id-sky-line: oklch(.80 .065 222);
+  --id-sky-header: oklch(.55 .10 222);
+  --id-blue-ink: oklch(.625 .10 252);
+  --id-blue-tint: oklch(.935 .030 252);
+  --id-blue-line: oklch(.80 .065 252);
+  --id-blue-header: oklch(.55 .10 252);
+  --id-indigo-ink: oklch(.625 .10 282);
+  --id-indigo-tint: oklch(.935 .030 282);
+  --id-indigo-line: oklch(.80 .065 282);
+  --id-indigo-header: oklch(.55 .10 282);
+  --id-violet-ink: oklch(.625 .10 312);
+  --id-violet-tint: oklch(.935 .030 312);
+  --id-violet-line: oklch(.80 .065 312);
+  --id-violet-header: oklch(.55 .10 312);
+  --id-plum-ink: oklch(.625 .10 342);
+  --id-plum-tint: oklch(.935 .030 342);
+  --id-plum-line: oklch(.80 .065 342);
+  --id-plum-header: oklch(.55 .10 342);
+  --id-slate-ink: oklch(.625 .015 250);
+  --id-slate-tint: oklch(.935 .005 250);
+  --id-slate-line: oklch(.80 .010 250);
+  --id-slate-header: oklch(.55 .015 250);
+  --id-none-line: var(--fs-line);
+  --id-none-header: oklch(.325 0 0);
+  --id-none-tint: oklch(.9358 0 0);
+
+  /* ── typography — four voices, two of them titles; type scale; control internals ── */
+  --font-title-reading: 'Gabarito', system-ui, -apple-system, sans-serif;
+  --font-title-ui: 'Noto Sans Display', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Hanken Grotesk', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --font-title: var(--font-title-ui);
+  --w-reg: 400;
+  --w-med: 500;
+  --w-semi: 600;
+  --w-bold: 700;
+  --w-black: 800;
+  --type-hero: clamp(40px, 6.5vw, 80px);
+  --type-h2: clamp(32px, 4.6vw, 52px);
+  --type-h3: 24px;
+  --type-title-sm: 19px;
+  --type-lead: 18px;
+  --type-body: 17px;
+  --type-ui: 13px;
+  --type-sm: 12px;
+  --type-mono: 11px;
+  --type-mono-fig: 12.5px;
+  --type-row: 13.5px;
+  --type-chip: 11.5px;
+  --type-menu: 12.5px;
+  --type-lane-header: 12px;
+  --type-dock-title: 17px;
+  --type-dock-name: 22px;
+  --leading-tight: 1.0;
+  --leading-snug: 1.2;
+  --leading-body: 1.62;
+  --tracking-mono: .2em;
+  --tracking-mono-tight: .14em;
+  --tracking-mono-head: .1em;
+  --tracking-mono-fig: .04em;
+
+  /* ── spacing, radius, control geometry ── */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-24: 96px;
+  --radius-xs: 5px;
+  --radius-ctrl: 9px;
+  --radius-card: 13px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+  --radius-circle: 50%;
+  --radius-swatch-sm: 4px;
+  --radius-swatch-md: 5px;
+  --radius-wash: 7px;
+  --hit-dense: 21px;
+  --row-dense: 26px;
+  --menu-w: 230px;
+  --dock-min: 240px;
+  --pad-card: 20px;
+  --gutter: 32px;
+  --maxw: 1180px;
+
+  /* ── elevation ── */
+  --elev-flat: none;
+  --elev-card: 0 14px 30px -22px rgba(20,24,29,.22);
+  --elev-raised: 0 22px 50px -38px rgba(20,24,29,.40);
+  --elev-overlay: 0 30px 70px -50px rgba(20,24,29,.62);
+  --elev-toast: 0 22px 44px -26px rgba(20,24,29,.50);
+  --card-border: 1px solid var(--fs-line);
+  --elev: var(--elev-card);
+
+  /* ── motion ── */
+  --ease-standard: cubic-bezier(.2,.85,.25,1);
+  --ease-in: cubic-bezier(.4,0,1,1);
+  --ease-out: cubic-bezier(0,0,.2,1);
+  --ease-expressive: cubic-bezier(.34,1.56,.64,1);
+  --dur-micro: 140ms;
+  --dur-surface: 340ms;
+  --dur-page: 480ms;
+  --ease: var(--ease-standard);
+  --dur: var(--dur-surface);
+}
+
+.voice-reading{--font-title:var(--font-title-reading)}
+.voice-ui{--font-title:var(--font-title-ui)}
+
+/* Collapse motion for users who ask for it. */
+@media (prefers-reduced-motion: reduce){
+  :root{ --dur-micro:0ms; --dur-surface:0ms; --dur-page:0ms; }
+}

@@ -1,0 +1,55 @@
+@import './lib/styles/flowstate-tokens.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+	:root {
+		/* Same marketing-site overrides as flowstate-website/src/app.css */
+		--type-mono: 13px;
+		--type-mono-fig: 14px;
+		--type-mono-heading: 16px;
+		--leading-title: 0.95;
+		--fs-blue-bright: #7a94ff;
+	}
+
+	html {
+		color-scheme: light;
+	}
+
+	body {
+		@apply bg-fs-offwhite font-fs-body text-fs-graphite antialiased;
+	}
+}
+
+@layer components {
+	/* Hard-edged diagonal two-tone, identical to the website hero. */
+	.hero-bg {
+		--hero-a: #161b21;
+		--hero-b: #232c36;
+		--hero-edge: 62%;
+		background: linear-gradient(105deg, var(--hero-a) 0 var(--hero-edge), var(--hero-b) var(--hero-edge) 100%);
+	}
+
+	.container-wide {
+		@apply mx-auto w-full max-w-[1180px] px-6 md:px-8;
+	}
+
+	/* Mono caps eyebrow, the website's section-heading voice. */
+	.eyebrow {
+		@apply font-fs-mono text-[12px] font-bold uppercase tracking-[.16em] text-fs-slate;
+	}
+
+	/* Placeholder block standing in for real content. */
+	.ph {
+		@apply block rounded-[4px] bg-fs-mist;
+	}
+	.ph-dark {
+		@apply block rounded-[4px] bg-white/[.09];
+	}
+
+	.panel {
+		@apply rounded-card border border-fs-line bg-white shadow-card;
+	}
+}
