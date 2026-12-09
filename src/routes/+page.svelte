@@ -92,6 +92,9 @@
 						<p class="mt-1 font-fs-mono text-[11px] uppercase tracking-[.12em] text-white/40">
 							{s.lastMs != null ? `${s.lastMs} ms` : '—'} · {pct(s.uptimePct)} up
 						</p>
+						<p class="mt-0.5 font-fs-mono text-[11px] uppercase tracking-[.12em] text-white/40">
+							Checked {time(s.lastCheckedAt)}
+						</p>
 					</div>
 					<span
 						class="flex-none whitespace-nowrap rounded-pill px-2.5 py-1 font-fs-mono text-[11px] font-bold uppercase tracking-[.1em]"
