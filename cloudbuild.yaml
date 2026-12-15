@@ -1,4 +1,4 @@
-# Build, push and deploy the dashboard. Run from this folder:
+# Build, push and deploy both services (dashboard and dashboard-collect). Run from this folder:
 #   gcloud builds submit --region australia-southeast1 --config cloudbuild.yaml \
 #     --gcs-source-staging-dir gs://fs-dashboard-dev-516405-build-src/source
 # Every setting here is chosen to stay inside Google's free allowance (see README, "How we use Google Cloud").
@@ -15,7 +15,8 @@ steps:
     name: gcr.io/cloud-builders/docker
     args: ['push', '--all-tags', '${_IMAGE}']
 
-  - id: deploy
+  # The page people open: behind Google sign-in (IAP), team only.
+  - id: deploy-dashboard
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     entrypoint: gcloud
     args:
@@ -25,7 +26,8 @@ steps:
       - --image=${_IMAGE}:${BUILD_ID}
       - --region=${_REGION}
       - --service-account=dashboard-run@${PROJECT_ID}.iam.gserviceaccount.com
-      - --no-allow-unauthenticated   # private until Google sign-in is built
+      - --no-allow-unauthenticated   # only IAP's service agent may call it
+      - --iap                        # Google sign-in; who gets in is the IAP access list
       - --cpu=0.5
       - --memory=512Mi
       - --concurrency=1              # required by Cloud Run when CPU is under 1 vCPU
@@ -34,7 +36,30 @@ steps:
       - --cpu-throttling             # request-based billing, not always-on
       - --no-cpu-boost               # startup boost adds billed CPU on every cold start
       - --set-secrets=DATABASE_URL=database-url:latest
-      - --set-env-vars=ORIGIN=http://localhost:8080   # matches `gcloud run services proxy`; change once public
+      - --set-env-vars=PROTOCOL_HEADER=x-forwarded-proto,HOST_HEADER=host
+
+  # The timer endpoints (/collect/*): private, no IAP. IAP rejects Cloud Scheduler's
+  # tokens, so the collect-minute job calls this copy instead, as dashboard-scheduler.
+  - id: deploy-collect
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - dashboard-collect
+      - --image=${_IMAGE}:${BUILD_ID}
+      - --region=${_REGION}
+      - --service-account=dashboard-run@${PROJECT_ID}.iam.gserviceaccount.com
+      - --no-allow-unauthenticated   # only dashboard-scheduler (and the team) may call it
+      - --cpu=0.5
+      - --memory=512Mi
+      - --concurrency=1
+      - --min-instances=0
+      - --max-instances=1            # one check run at a time is plenty
+      - --cpu-throttling
+      - --no-cpu-boost
+      - --set-secrets=DATABASE_URL=database-url:latest
+      - --set-env-vars=PROTOCOL_HEADER=x-forwarded-proto,HOST_HEADER=host
 
 options:
   logging: CLOUD_LOGGING_ONLY        # no log bucket to pay for

@@ -259,12 +259,12 @@ Project `fs-dashboard-dev-516405`, region `australia-southeast1` (Sydney) for ev
 
 | Service | Used for | Why it stays at $0 |
 | ------- | -------- | ------------------ |
-| Cloud Run | One service, `dashboard`: page, webhook receivers, collector endpoints | Request-based billing, 0 to 3 instances, 0.5 vCPU; free allowance covers our use |
+| Cloud Run | Two services from the same image: `dashboard` (the page, behind Google sign-in) and `dashboard-collect` (timer endpoints, private) | Request-based billing, scale to 0, 0.5 vCPU; free allowance covers our use |
+| Identity-Aware Proxy (IAP) | Google sign-in in front of `dashboard`, team only (FR-13, interim) | Free; strangers are stopped before they reach Cloud Run |
 | Cloud Build | Builds the container, run in Sydney | Free for the first 2,500 build minutes a month; logs go to Cloud Logging only, so no log bucket |
 | Artifact Registry | `dashboard` Docker repository (Sydney) | Cleanup rule keeps the 2 newest images, well under the free 0.5 GB |
 | Secret Manager | Database URLs, webhook secrets, API tokens, sign-in client secret | Free for 6 active secret versions and 10,000 reads a month |
 | Cloud Scheduler | Calls `/collect/*` on a timer | Free for 3 jobs per billing account. `collect-minute` is live |
-| Internal OAuth client | Team sign-in with `@flowstate.software` accounts (FR-13) | Free |
 | Logging and Monitoring | App logs and error alerts | Free allowance is 50 GiB of logs a month per project |
 
 Not used: Cloud SQL (Supabase is the store), Pub/Sub, BigQuery, always-on instances, Cloud Run Jobs, Container Registry (being retired by Google).
@@ -273,18 +273,30 @@ Not used: Cloud SQL (Supabase is the store), Pub/Sub, BigQuery, always-on instan
 
 | Account | Can do | Used by |
 | ------- | ------ | ------- |
-| `dashboard-run` | Read the dashboard's secrets only | The running Cloud Run service |
-| `dashboard-scheduler` | Call the `dashboard` service only | Cloud Scheduler jobs |
+| `dashboard-run` | Read the `database-url` secret only | Both Cloud Run services |
+| `dashboard-scheduler` | Call `dashboard-collect` only | Cloud Scheduler jobs |
 
 The default compute account has Editor on the whole project, so the dashboard never runs as it.
 
 #### Who can reach what
 
-- **Now:** the service is private. Only signed-in members of `dashboard-devs` can open it, through `gcloud run services proxy dashboard --region australia-southeast1`. Strangers can't reach it, so they can't add traffic or cost.
-- **Once Google sign-in is built:** the service becomes public, because provider webhooks can't sign in to Google. Each kind of route is then protected separately:
-  - **Page:** Google sign-in plus the team allow-list.
-  - **`/webhooks/*`:** signature checks (Svix for Clerk, HMAC for GitHub and Render) and duplicate filtering.
-  - **`/collect/*`:** only accepts calls carrying a Google-signed token for `dashboard-scheduler`.
+| Service | Address | Who gets in |
+| ------- | ------- | ----------- |
+| `dashboard` | https://dashboard-xo6wdb4qoq-ts.a.run.app | Anyone on the IAP access list, after Google sign-in: `dashboard-devs`, Michael, Ian |
+| `dashboard-collect` | https://dashboard-collect-xo6wdb4qoq-ts.a.run.app | Only callers with the Cloud Run Invoker role: `dashboard-scheduler` and the project owners |
+
+- **Opening the dashboard:** go to the `dashboard` address in a browser and sign in with your `@flowstate.software` account. Strangers are stopped at Google's sign-in, so they can't add traffic or cost.
+- **Adding someone:** add them to the `dashboard-devs` group, or give them the IAP role directly:
+
+  ```powershell
+  gcloud iap web add-iam-policy-binding --region australia-southeast1 --resource-type=cloud-run --service=dashboard --member=user:NAME@flowstate.software --role=roles/iap.httpsResourceAccessor
+  ```
+
+- **Why two services:** IAP set directly on Cloud Run rejects machine tokens (like Cloud Scheduler's) addressed to the service URL. It only accepts them for an allowlisted OAuth client, which has to be created by hand in the console. A second, private copy without IAP avoids that.
+- **IAP needs:** the IAP service agent (`service-228489611248@gcp-sa-iap.iam.gserviceaccount.com`) has Invoker on `dashboard`.
+- **Still to come:**
+  - **`/webhooks/*`:** provider webhooks can't sign in to Google, so they'll go to `dashboard-collect` made public, protected by signature checks (Svix for Clerk, HMAC for GitHub and Render) and duplicate filtering. At that point `/collect/*` must verify the `dashboard-scheduler` token itself.
+  - **Refused sign-ins:** IAP doesn't record these in our database, which FR-13 asks for.
 
 #### Timers: 3 Scheduler jobs at most
 
@@ -294,7 +306,7 @@ The default compute account has Editor on the whole project, so the dashboard ne
 | `collect-hourly` | Every hour | GA4 hourly pull. At 02:00 Sydney time, also the nightly catch-up and daily GA4 pull. Mondays at 08:00, also the weekly email | Not created |
 | (spare) | | Kept free | |
 
-`collect-minute` signs in as `dashboard-scheduler`, sends `Content-Type: application/json` (SvelteKit rejects form-type POSTs from other sites), and doesn't retry, so a failed run costs nothing extra. Each run sends a little data out of Sydney, which has no free outbound allowance: an estimated 10 to 20 cents a month.
+`collect-minute` calls `dashboard-collect`, signs in as `dashboard-scheduler`, sends `Content-Type: application/json` (SvelteKit rejects form-type POSTs from other sites), and doesn't retry, so a failed run costs nothing extra. Each run sends a little data out of Sydney, which has no free outbound allowance: an estimated 10 to 20 cents a month.
 
 To pause or resume the checks:
 
@@ -311,18 +323,18 @@ The same checks can still run from a laptop with `npm run checks`. Both use `src
 #### Build and deploy
 
 ```powershell
-gcloud builds submit --region australia-southeast1 --config cloudbuild.yaml
+gcloud builds submit --region australia-southeast1 --config cloudbuild.yaml --gcs-source-staging-dir gs://fs-dashboard-dev-516405-build-src/source
 ```
 
-This builds the image in Sydney, pushes it to Artifact Registry and deploys it to Cloud Run with the settings above. Database migrations are run separately with `DATABASE_MIGRATION_URL`, never when the app starts.
+This builds the image in Sydney, pushes it to Artifact Registry and deploys it to both Cloud Run services with the settings above. Both must always run the same image: the cleanup rule keeps only the 2 newest. The staging bucket is in Sydney and deletes uploads after a day. Database migrations are run separately with `DATABASE_MIGRATION_URL`, never when the app starts.
 
 The service reads `DATABASE_URL` from the `database-url` secret. `/health` answers `ok` without touching the database, so a deploy can be checked without a database query.
 
 #### Cost protection
 
 - [ ] Budget alert on the billing account at $1, with emails at 50%, 90% and 100%. **Needs billing access (Ian).**
-- [ ] Cloud Run spend cap of about $15, once the service is public. It counts usage before the free allowance (about $2.50 a month for us), so it can't go much lower.
-- [x] Maximum 3 instances, startup CPU boost off, image cleanup rule, one Scheduler job with no retries.
+- [ ] Cloud Run spend cap of about $15, once `dashboard-collect` is made public for webhooks. It counts usage before the free allowance (about $2.50 a month for us), so it can't go much lower.
+- [x] Maximum 3 instances (`dashboard`) and 1 (`dashboard-collect`), startup CPU boost off, image cleanup rule, one Scheduler job with no retries.
 - Google's free allowance is shared with `fs_journal` on the same billing account. If `fs_journal` uses a lot of Cloud Run or Artifact Registry, our use is no longer free. Ian can check this in Billing.
 
 #### Monitoring
