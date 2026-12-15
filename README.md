@@ -8,6 +8,8 @@ One place where everyone on the Flowstate team can see whether Flowstate is work
 > **Changes since v3:** no UK or EU data residency rule (NFR-4); days run in Sydney time and times show in each viewer's own time zone (FR-11.3); a tech stack section.
 >
 > **Hosting decided (2 December 2026):** the dashboard runs on **Google Cloud Run** and stores its data in **Supabase** (Postgres), both in Sydney. See [Hosting: Google Cloud Run + Supabase](#hosting-google-cloud-run--supabase). The earlier prototype code has been removed; the build starts again from this README.
+>
+> **Visitors from Cloudflare Web Analytics, not GA4 (decided 15 December 2026):** Flowstate has no Google Analytics set up. Cloudflare Web Analytics is free, already on our Cloudflare account, and sets no cookies, so the website needs no consent banner. Its figures arrive within minutes rather than 2 to 48 hours. GA4 can still be added later for marketing analysis without the dashboard depending on it.
 
 ## Contents
 
@@ -40,7 +42,7 @@ One place where everyone on the Flowstate team can see whether Flowstate is work
 ### In scope
 
 - A main page with status lights, key numbers, a self-healing headline and an events feed.
-- Detail pages for Cloudflare, Render, GitHub, Clerk and GA4.
+- Detail pages for Cloudflare (traffic and visitors), Render, GitHub and Clerk.
 - A synthetic checker running every minute from outside Flowstate's own infrastructure.
 - A dashboard-owned store holding the OCEL 2.0 event log and metric history.
 - Alerts when a service goes Red and when it recovers, and a weekly summary email.
@@ -70,7 +72,7 @@ Every requirement uses these terms with exactly these meanings.
 | Team member     | A person on the Flowstate team allow-list. All team members have the same access.                                                                     |
 | Service         | Something with its own status light: Website, App and Accounts (Clerk sign-in).                                                                       |
 | Component       | A deployable unit on Render (web service, worker, cron job or database). A service can have several.                                                  |
-| Provider        | An outside system the dashboard reads from: Cloudflare, Render, GitHub, Clerk, Google Analytics 4 (GA4), plus our own synthetic checker.              |
+| Provider        | An outside system the dashboard reads from: Cloudflare (including Cloudflare Web Analytics), Render, GitHub, Clerk, plus our own synthetic checker.  |
 | Synthetic check | A scripted visit by the dashboard to a page, recording pass or fail and response time, made the way a visitor would.                                  |
 | Status          | Green "All good", Amber "Slower than usual", Red "Down", or Grey "Couldn't check right now". Thresholds in FR-1.                                      |
 | Incident        | A period during which a service is Amber or Red. It has a start, an end and a resolution.                                                             |
@@ -78,8 +80,8 @@ Every requirement uses these terms with exactly these meanings.
 | Team-fixed      | An incident that ended after a human action: a manual deploy, a manual restart or a hotfix merge.                                                     |
 | Deploy          | A Render deploy of a component. Outcome: live, failed, cancelled or rolled back.                                                                      |
 | Uptime          | Percentage of synthetic checks passed in the period. Amber counts as up.                                                                              |
-| Visitor         | A unique browser on the website as counted by GA4 ("active users").                                                                                   |
-| Sign-up         | A completed account creation in Clerk. A started sign-up is a visit to the sign-up page (GA4).                                                        |
+| Visitor         | A visit to the website as counted by Cloudflare Web Analytics. It sets no cookies, so it counts visits, not unique people.                              |
+| Sign-up         | A completed account creation in Clerk. A started sign-up is a visit to the sign-up page (Cloudflare Web Analytics).                                   |
 | Active user     | A signed-in person who opened the app in the period.                                                                                                  |
 | Event           | A single timestamped fact stored in the event log, such as "deploy went live".                                                                        |
 | Metric          | A number sampled over time, such as CPU % or requests per minute.                                                                                     |
@@ -96,7 +98,7 @@ What each provider can deliver decides how it is collected. Webhooks push events
 | GitHub                   | PRs opened and merged, merges to the deploy branch, CI results  | Webhooks; API for catch-up                   | Seconds                           | Full repository history  | Read-only token or GitHub App                                                     |
 | Clerk                    | Sign-ups, active users                                          | Webhooks (via Svix); API for counts          | Seconds                           | Users kept; events not   | Duplicates possible, so processing must be idempotent. No feed for failed log-ins |
 | Cloudflare               | Requests, 5xx errors, delivery time, blocked threats            | GraphQL Analytics API polling                | Every 5 min                       | At least 31 days         | 300 queries per 5 min                                                             |
-| Google Analytics 4       | Visitors, sources, top pages, sign-up funnel                    | Data API polling (plus Realtime API)         | Hourly and daily                  | 2 or 14 months           | Data is 2 to 48 h late and can change for up to 48 h                              |
+| Cloudflare Web Analytics | Visits, sources (referrers), top pages, sign-up funnel "started" | GraphQL Analytics API polling (same token)   | Every 5 min                       | Plan-dependent           | Counts visits, not unique people (no cookies). Shares the 300 queries per 5 min   |
 
 ### Webhook support
 
@@ -106,7 +108,7 @@ What each provider can deliver decides how it is collected. Webhooks push events
 | Clerk              | Yes                                                               | New sign-ups, sign-ins, account changes. Not failed log-ins (FR-9.3).   | Switched on in the Clerk dashboard. No code change in the app.                  |
 | Render             | Yes, but only on the Pro plan or higher                           | New versions going live or failing, crashes, restarts, scaling          | Pro plan. If we stay on a lower plan, Render is checked every 1 minute instead. |
 | Cloudflare         | Partly. Only for some alerts, such as attacks, depending on plan. | Attack alerts only. Traffic numbers are not sent.                       | Traffic is checked every 5 minutes                                              |
-| Google Analytics 4 | No                                                                | n/a                                                                     | Checked hourly and daily                                                        |
+| Cloudflare Web Analytics | No                                                          | n/a                                                                     | Checked every 5 minutes                                                         |
 
 GitHub and Clerk webhooks cost nothing extra. Render webhooks need the Pro plan if we are not already on it.
 
@@ -114,7 +116,7 @@ GitHub and Clerk webhooks cost nothing extra. Render webhooks need the Pro plan 
 
 ### Data collection: hybrid
 
-Use **webhooks** wherever a provider offers them (Render, GitHub, Clerk), and **scheduled polling** where it does not (Cloudflare, GA4, Render metrics, synthetic checks). Webhooks work like a doorbell: the provider tells us the moment something happens. Polling is like checking a post box: we ask on a timer.
+Use **webhooks** wherever a provider offers them (Render, GitHub, Clerk), and **scheduled polling** where it does not (Cloudflare, Render metrics, synthetic checks). Webhooks work like a doorbell: the provider tells us the moment something happens. Polling is like checking a post box: we ask on a timer.
 
 Events (a deploy, a restart) and levels (CPU, traffic) are different things. Webhooks catch events exactly and instantly; polling suits levels and works with any provider. Neither alone covers all five providers.
 
@@ -142,7 +144,7 @@ Everything collected goes into the dashboard's own store, a Supabase Postgres da
  Render ─┐ webhooks │                                                   │
  GitHub ─┼─────────►│  Webhook receivers (verify, de-dupe) ──┐          │
  Clerk  ─┘          │                                        │          │
-                    │  Pollers: Cloudflare, GA4, Render API ─┤          │     ┌──────────────┐
+                    │  Pollers: Cloudflare, Render API ──────┤          │     ┌──────────────┐
  Cloud Scheduler ──►│  Synthetic checks (every minute) ──────┼─────────────►│   Supabase   │
  (timer jobs)       │  Nightly catch-up ─────────────────────┘          │     │  Postgres    │
                     │                                                   │     │  (Sydney)    │
@@ -163,7 +165,7 @@ The dashboard uses the same languages and framework as the Flowstate website (`f
 
 - **One language end to end.** The page, webhook receivers, pollers and synthetic checker are all TypeScript on Node. Anyone who works on the website can work on the dashboard, and there is only one set of tooling to maintain.
 - **Design system for free (NFR-9).** We can reuse the website's Tailwind config and Design System V2.3 tokens directly, instead of rebuilding them in another framework.
-- **Provider SDKs are strongest in TypeScript.** Svix (Clerk webhooks), Octokit (GitHub), the GA4 Data API client and Cloudflare's GraphQL API all have first-class Node support.
+- **Provider SDKs are strongest in TypeScript.** Svix (Clerk webhooks), Octokit (GitHub) and Cloudflare's GraphQL API all have first-class Node support.
 - **Nothing in the requirements needs another language.** OCEL 2.0 analysis tools (for example PM4Py, which is Python) read our OCEL JSON export (NFR-11). We don't need to run them inside the dashboard.
 
 We'd only pick a different language if the people building the dashboard are much stronger in it than in TypeScript. Even then, the cost is a second stack to maintain beside the website, and the design system would have to be rebuilt.
@@ -248,6 +250,8 @@ Google's free allowance is shared across the whole billing account, including `f
 - [ ] Set a budget alert, and a Cloud Run spend cap of about $15.
 - [ ] Put Google's and Supabase's data processing agreements in place (NFR-4).
 - [ ] Do a test deployment and confirm the real cost against the estimates above.
+- [ ] Turn on Cloudflare Web Analytics for `flowstate.software` (Cloudflare: Analytics & Logs → Web Analytics). This adds a small measuring script to the live website.
+- [ ] Create the read-only Cloudflare token: Zone → Analytics → Read, Zone → Firewall Services → Read, and Account → Account Analytics → Read (for Web Analytics), limited to `flowstate.software`. Store it as the `cloudflare-api-token` secret, and note the Zone ID.
 
 ### How we use Google Cloud
 
@@ -302,8 +306,8 @@ The default compute account has Editor on the whole project, so the dashboard ne
 
 | Job | Schedule | Does | State |
 | --- | -------- | ---- | ----- |
-| `collect-minute` | Every minute (`* * * * *`, Sydney time) | POST `/collect/minute`: synthetic checks of the 3 sites. Later, on minutes divisible by 5, also Cloudflare and Render metrics | **Live** |
-| `collect-hourly` | Every hour | GA4 hourly pull. At 02:00 Sydney time, also the nightly catch-up and daily GA4 pull. Mondays at 08:00, also the weekly email | Not created |
+| `collect-minute` | Every minute (`* * * * *`, Sydney time) | POST `/collect/minute`: synthetic checks of the 3 sites. Later, every minute also Render deploys (FR-7.3); on minutes divisible by 5, also Cloudflare (traffic, threats, Web Analytics), Render metrics and Clerk counts | **Live** |
+| `collect-hourly` | Every hour | At 02:00 Sydney time, the nightly catch-up. Mondays at 08:00, the weekly email. Could instead run from `collect-minute` at those times, saving a job | Not created |
 | (spare) | | Kept free | |
 
 `collect-minute` calls `dashboard-collect`, signs in as `dashboard-scheduler`, sends `Content-Type: application/json` (SvelteKit rejects form-type POSTs from other sites), and doesn't retry, so a failed run costs nothing extra. Each run sends a little data out of Sydney, which has no free outbound allowance: an estimated 10 to 20 cents a month.
@@ -414,7 +418,7 @@ Feature: Status lights
 
 - **FR-2.1** The dashboard shall show: visitors today, new sign-ups this week, active users today, and uptime this month.
 - **FR-2.2** The dashboard shall show beside each number its percentage change from the same period last week, with an up or down arrow.
-- **FR-2.3** While a figure comes from GA4 data less than 48 hours old, the dashboard shall label it "provisional".
+- **FR-2.3** Withdrawn (15 December 2026). It labelled GA4 figures "provisional" while GA4 could still revise them. Cloudflare Web Analytics figures are final within minutes.
 
 ```gherkin
 Feature: Key numbers
@@ -546,17 +550,17 @@ Feature: Sign-ups
     And no name or email address is stored
 ```
 
-#### FR-10 Visitors (GA4)
+#### FR-10 Visitors (Cloudflare Web Analytics)
 
 *As a team member, I want to know where visitors come from and how many finish signing up, so that I can see what drives growth.*
 
 - **FR-10.1** The dashboard shall show, for the selected period: top 5 traffic sources, top 10 pages, and the sign-up funnel (started versus completed, with conversion %).
-- **FR-10.2** The dashboard shall poll GA4 hourly for intraday figures and daily for confirmed figures.
+- **FR-10.2** The dashboard shall poll Cloudflare Web Analytics every 5 minutes, within the shared limit of 300 queries per 5 minutes (FR-6.2).
 
 ```gherkin
 Feature: Sign-up funnel
   Scenario: Funnel conversion
-    Given GA4 reports 200 visits to the sign-up page in the last 7 days
+    Given Cloudflare Web Analytics reports 200 visits to the sign-up page in the last 7 days
     And Clerk reports 50 completed sign-ups in the same period
     Then the funnel shows 200 started, 50 completed, 25% conversion
 ```
@@ -636,7 +640,7 @@ Feature: Synthetic checks
 
 | ID     | Quality                                                    | Requirement (EARS)                                                                                                                                                                                                                                                                                                                                                                                 | How it is measured                                             |
 | ------ | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| NFR-1  | Up to date                                                 | The dashboard shall show status lights no more than 60 s old and other numbers no more than 15 min old, except GA4 figures (FR-2.3). Each section shall show "Last updated hh:mm".                                                                                                                                                                                                                 | Age of newest data per section, logged every minute            |
+| NFR-1  | Up to date                                                 | The dashboard shall show status lights no more than 60 s old and other numbers no more than 15 min old. Each section shall show "Last updated hh:mm".                                                                                                                                                                                                                 | Age of newest data per section, logged every minute            |
 | NFR-2  | Independent                                                | The dashboard shall run on hosting separate from Flowstate's Render workspace. If the dashboard's collector stops for more than 5 minutes, then an external heartbeat monitor shall alert the team.                                                                                                                                                                                                | Test: stop Flowstate staging; dashboard stays up and shows Red |
 | NFR-3  | Secure                                                     | The dashboard shall use read-only provider credentials, keep them server-side only, use HTTPS, and reject any webhook with an invalid signature.                                                                                                                                                                                                                                                   | Security review; no secret appears in browser traffic          |
 | NFR-4  | Private (UK GDPR; Australian Privacy Act where it applies) | The dashboard shall store and show aggregate customer data only. It shall store no customer names, emails or IP addresses. The only personal data held is the team allow-list and refused sign-in attempts (FR-13.2). Because the business is registered in the UK, storing these outside the UK (in Sydney, on Google Cloud and Supabase) is an international transfer and needs Google's and Supabase's data processing agreements in place. | Data inventory review before go-live                           |
