@@ -1,0 +1,11 @@
+# Files not uploaded by `gcloud builds submit`. Never upload secrets.
+.gcloudignore
+.git
+.gitignore
+.claude
+node_modules
+build
+.svelte-kit
+.env
+.env.*
+!.env.example

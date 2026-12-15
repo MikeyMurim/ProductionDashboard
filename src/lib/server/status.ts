@@ -85,19 +85,38 @@ function decide(recent: Row[], now: number): Pick<ServiceStatus, 'light' | 'labe
 export async function loadStatus() {
 	const now = Date.now();
 
+	// One row per check: pivot the check_ok and response_ms metrics points.
+	// The error text comes from the latest check_failing event for that check.
 	const recent = await sql<Row[]>`
-		select service, checked_at, ok, response_ms, error
-		from public.uptime_checks
-		where checked_at > now() - interval '30 minutes'
-		order by checked_at desc`;
+		with pts as (
+			select object_id, time,
+			       max(value) filter (where name = 'check_ok') as ok,
+			       max(value) filter (where name = 'response_ms') as response_ms
+			from metrics
+			where object_id like 'check:%' and time > now() - interval '30 minutes'
+			group by object_id, time
+		), last_error as (
+			select distinct on (eo.object_id) eo.object_id, e.attributes->>'error' as error
+			from events e join event_objects eo on eo.event_id = e.id
+			where e.type = 'check_failing'
+			order by eo.object_id, e.time desc
+		)
+		select split_part(p.object_id, ':', 2) as service,
+		       p.time as checked_at,
+		       p.ok = 1 as ok,
+		       p.response_ms::int as response_ms,
+		       case when p.ok = 1 then null else le.error end as error
+		from pts p left join last_error le on le.object_id = p.object_id
+		order by p.time desc`;
 
 	const totals = await sql<{ service: string; checks: number; passed: number; since: Date }[]>`
-		select service,
+		select split_part(object_id, ':', 2) as service,
 		       count(*)::int as checks,
-		       count(*) filter (where ok)::int as passed,
-		       min(checked_at) as since
-		from public.uptime_checks
-		group by service`;
+		       count(*) filter (where value = 1)::int as passed,
+		       min(time) as since
+		from metrics
+		where name = 'check_ok' and object_id like 'check:%'
+		group by object_id`;
 
 	const services: ServiceStatus[] = SERVICES.map(({ key, name }) => {
 		const rows = recent.filter((r) => r.service === key);

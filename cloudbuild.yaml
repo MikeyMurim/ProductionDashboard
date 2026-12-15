@@ -1,0 +1,41 @@
+# Build, push and deploy the dashboard. Run from this folder:
+#   gcloud builds submit --region australia-southeast1 --config cloudbuild.yaml \
+#     --gcs-source-staging-dir gs://fs-dashboard-dev-516405-build-src/source
+# Every setting here is chosen to stay inside Google's free allowance (see README, "How we use Google Cloud").
+substitutions:
+  _REGION: australia-southeast1
+  _IMAGE: australia-southeast1-docker.pkg.dev/${PROJECT_ID}/dashboard/dashboard
+
+steps:
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    args: ['build', '-t', '${_IMAGE}:${BUILD_ID}', '-t', '${_IMAGE}:latest', '.']
+
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: ['push', '--all-tags', '${_IMAGE}']
+
+  - id: deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - dashboard
+      - --image=${_IMAGE}:${BUILD_ID}
+      - --region=${_REGION}
+      - --service-account=dashboard-run@${PROJECT_ID}.iam.gserviceaccount.com
+      - --no-allow-unauthenticated   # private until Google sign-in is built
+      - --cpu=0.5
+      - --memory=512Mi
+      - --concurrency=1              # required by Cloud Run when CPU is under 1 vCPU
+      - --min-instances=0
+      - --max-instances=3
+      - --cpu-throttling             # request-based billing, not always-on
+      - --no-cpu-boost               # startup boost adds billed CPU on every cold start
+      - --set-secrets=DATABASE_URL=database-url:latest
+      - --set-env-vars=ORIGIN=http://localhost:8080   # matches `gcloud run services proxy`; change once public
+
+options:
+  logging: CLOUD_LOGGING_ONLY        # no log bucket to pay for
+  dynamic_substitutions: true        # lets _IMAGE use ${PROJECT_ID}

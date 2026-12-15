@@ -1,0 +1,8 @@
+node_modules
+build
+.svelte-kit
+.git
+.claude
+.env
+.env.*
+!.env.example

@@ -249,6 +249,87 @@ Google's free allowance is shared across the whole billing account, including `f
 - [ ] Put Google's and Supabase's data processing agreements in place (NFR-4).
 - [ ] Do a test deployment and confirm the real cost against the estimates above.
 
+### How we use Google Cloud
+
+Project `fs-dashboard-dev-516405`, region `australia-southeast1` (Sydney) for everything that runs or stores data.
+
+**Rule: nothing goes live that can spend money without the team agreeing first.** Every step below is chosen to stay at $0, except the every-minute checks, agreed on 15 December 2026 at an estimated 10 to 20 cents a month for outbound data.
+
+#### Services
+
+| Service | Used for | Why it stays at $0 |
+| ------- | -------- | ------------------ |
+| Cloud Run | One service, `dashboard`: page, webhook receivers, collector endpoints | Request-based billing, 0 to 3 instances, 0.5 vCPU; free allowance covers our use |
+| Cloud Build | Builds the container, run in Sydney | Free for the first 2,500 build minutes a month; logs go to Cloud Logging only, so no log bucket |
+| Artifact Registry | `dashboard` Docker repository (Sydney) | Cleanup rule keeps the 2 newest images, well under the free 0.5 GB |
+| Secret Manager | Database URLs, webhook secrets, API tokens, sign-in client secret | Free for 6 active secret versions and 10,000 reads a month |
+| Cloud Scheduler | Calls `/collect/*` on a timer | Free for 3 jobs per billing account. `collect-minute` is live |
+| Internal OAuth client | Team sign-in with `@flowstate.software` accounts (FR-13) | Free |
+| Logging and Monitoring | App logs and error alerts | Free allowance is 50 GiB of logs a month per project |
+
+Not used: Cloud SQL (Supabase is the store), Pub/Sub, BigQuery, always-on instances, Cloud Run Jobs, Container Registry (being retired by Google).
+
+#### Service accounts
+
+| Account | Can do | Used by |
+| ------- | ------ | ------- |
+| `dashboard-run` | Read the dashboard's secrets only | The running Cloud Run service |
+| `dashboard-scheduler` | Call the `dashboard` service only | Cloud Scheduler jobs |
+
+The default compute account has Editor on the whole project, so the dashboard never runs as it.
+
+#### Who can reach what
+
+- **Now:** the service is private. Only signed-in members of `dashboard-devs` can open it, through `gcloud run services proxy dashboard --region australia-southeast1`. Strangers can't reach it, so they can't add traffic or cost.
+- **Once Google sign-in is built:** the service becomes public, because provider webhooks can't sign in to Google. Each kind of route is then protected separately:
+  - **Page:** Google sign-in plus the team allow-list.
+  - **`/webhooks/*`:** signature checks (Svix for Clerk, HMAC for GitHub and Render) and duplicate filtering.
+  - **`/collect/*`:** only accepts calls carrying a Google-signed token for `dashboard-scheduler`.
+
+#### Timers: 3 Scheduler jobs at most
+
+| Job | Schedule | Does | State |
+| --- | -------- | ---- | ----- |
+| `collect-minute` | Every minute (`* * * * *`, Sydney time) | POST `/collect/minute`: synthetic checks of the 3 sites. Later, on minutes divisible by 5, also Cloudflare and Render metrics | **Live** |
+| `collect-hourly` | Every hour | GA4 hourly pull. At 02:00 Sydney time, also the nightly catch-up and daily GA4 pull. Mondays at 08:00, also the weekly email | Not created |
+| (spare) | | Kept free | |
+
+`collect-minute` signs in as `dashboard-scheduler`, sends `Content-Type: application/json` (SvelteKit rejects form-type POSTs from other sites), and doesn't retry, so a failed run costs nothing extra. Each run sends a little data out of Sydney, which has no free outbound allowance: an estimated 10 to 20 cents a month.
+
+To pause or resume the checks:
+
+```powershell
+gcloud scheduler jobs pause collect-minute --location australia-southeast1
+```
+
+```powershell
+gcloud scheduler jobs resume collect-minute --location australia-southeast1
+```
+
+The same checks can still run from a laptop with `npm run checks`. Both use `src/lib/server/checks.js`.
+
+#### Build and deploy
+
+```powershell
+gcloud builds submit --region australia-southeast1 --config cloudbuild.yaml
+```
+
+This builds the image in Sydney, pushes it to Artifact Registry and deploys it to Cloud Run with the settings above. Database migrations are run separately with `DATABASE_MIGRATION_URL`, never when the app starts.
+
+The service reads `DATABASE_URL` from the `database-url` secret. `/health` answers `ok` without touching the database, so a deploy can be checked without a database query.
+
+#### Cost protection
+
+- [ ] Budget alert on the billing account at $1, with emails at 50%, 90% and 100%. **Needs billing access (Ian).**
+- [ ] Cloud Run spend cap of about $15, once the service is public. It counts usage before the free allowance (about $2.50 a month for us), so it can't go much lower.
+- [x] Maximum 3 instances, startup CPU boost off, image cleanup rule, one Scheduler job with no retries.
+- Google's free allowance is shared with `fs_journal` on the same billing account. If `fs_journal` uses a lot of Cloud Run or Artifact Registry, our use is no longer free. Ian can check this in Billing.
+
+#### Monitoring
+
+- Cloud Logging for app errors.
+- The heartbeat (NFR-2) must run outside Google Cloud, so it still alerts if Google Cloud is down.
+
 ## Event log: OCEL 2.0
 
 Every event is stored in [OCEL 2.0](https://www.ocel-standard.org/) (Object-Centric Event Log), the open standard from the process-mining community. Each event is linked to every object it involved, such as a deploy, commit, pull request, component or incident. This lets the log be analysed indefinitely with standard tools, for example "which merges led to incidents?".
